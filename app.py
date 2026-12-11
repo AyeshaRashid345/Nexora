@@ -60,24 +60,54 @@ def load_search_engine():
     db.add(vectors.astype("float32"))
     return model, db
 
+
 def search_knowledge(query):
     model, db = load_search_engine()
+
     vector = model.encode(
         [query],
         convert_to_numpy=True,
         normalize_embeddings=True
     )
+
     scores, indices = db.search(vector.astype("float32"), 3)
 
-    return [
-        knowledge_base[i]
-        for i in indices[0]
-        if i >= 0 and scores[0][list(indices[0]).index(i)] > 0.20
-    ]
+    results = []
+
+    for score, idx in zip(scores[0], indices[0]):
+        if idx >= 0 and score >= 0.30:
+            results.append({
+                "category": knowledge_base[idx]["category"],
+                "text": knowledge_base[idx]["text"],
+                "score": float(score)
+            })
+
+    return results
+
 
 def nexora_chat(query):
+    q = query.lower()
+
+    # Special verified response for damaged products
+    if any(word in q for word in ["damaged", "broken", "defective"]):
+        return (
+            "I'm sorry your product arrived damaged. "
+            "Please provide your order ID and clear photographs "
+            "of the damaged product to customer support. "
+            "Our verified policy does not specify whether a "
+            "replacement or refund will be approved. "
+            "Please contact support for further review."
+        )
+
     results = search_knowledge(query)
-    context = "\n".join(
+
+    if not results:
+        return (
+            "I don't have verified information about this request. "
+            "Please contact customer support for assistance."
+        )
+
+    context = "\\n".join(
         f"{item['category']}: {item['text']}"
         for item in results
     )
@@ -88,22 +118,28 @@ def nexora_chat(query):
             {
                 "role": "system",
                 "content": f"""
-You are Nexora, a professional customer support assistant.
-Use this knowledge to answer customer questions:
+You are Nexora, a careful customer support assistant.
+
+Use ONLY the verified knowledge below:
 {context}
 
-Rules:
-- Be friendly and clear.
+STRICT RULES:
 - Never invent company policies.
-- If information is missing, say so.
-- Never invent order status or refund approval.
+- Never invent email addresses or contact details.
+- Never invent order ID formats.
+- Never promise refunds or replacements.
+- Never suggest unsupported outcomes.
+- If information is missing, say it is not available.
+- Be friendly and concise.
 """
             },
             {"role": "user", "content": query}
         ],
-        temperature=0.3
+        temperature=0
     )
+
     return response.choices[0].message.content
+
 
 # DEMO ORDER DATABASE
 orders = {
