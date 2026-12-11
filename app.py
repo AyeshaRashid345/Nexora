@@ -1,3 +1,72 @@
+import streamlit as st
+import uuid
+from datetime import datetime
+import psycopg2
+def get_db_connection():
+    return psycopg2.connect(
+        st.secrets["NEON_DATABASE_URL"]
+    )
+def save_ticket(ticket_id, customer, issue, status):
+    conn = get_db_connection()
+    cur = conn.cursor()
+
+    cur.execute("""
+        INSERT INTO support_tickets
+        (ticket_id, customer_name, issue, status)
+        VALUES (%s, %s, %s, %s)
+        ON CONFLICT (ticket_id) DO NOTHING
+    """, (ticket_id, customer, issue, status))
+
+    conn.commit()
+    cur.close()
+    conn.close()
+def save_escalation(escalation_id, customer, issue, status="Pending"):
+    conn = get_db_connection()
+    cur = conn.cursor()
+
+    try:
+        cur.execute("""
+            INSERT INTO support_escalations
+            (escalation_id, customer_name, issue, status)
+            VALUES (%s, %s, %s, %s)
+            ON CONFLICT (escalation_id) DO NOTHING
+        """, (escalation_id, customer, issue, status))
+
+        conn.commit()
+
+    finally:
+        cur.close()
+        conn.close()
+def get_all_tickets():
+    conn = get_db_connection()
+    cur = conn.cursor()
+
+    cur.execute("""
+        SELECT ticket_id, customer_name, issue, status, created_at
+        FROM support_tickets
+        ORDER BY created_at DESC
+    """)
+
+    records = cur.fetchall()
+    cur.close()
+    conn.close()
+    return records
+
+
+def get_all_escalations():
+    conn = get_db_connection()
+    cur = conn.cursor()
+
+    cur.execute("""
+        SELECT escalation_id, customer_name, issue, status, created_at
+        FROM support_escalations
+        ORDER BY created_at DESC
+    """)
+
+    records = cur.fetchall()
+    cur.close()
+    conn.close()
+    return records
 
 import streamlit as st
 import uuid
@@ -256,6 +325,7 @@ elif page == "Order Tracking":
             st.error("Order ID not found. Please check your ID.")
 
 # SUPPORT TICKETS
+
 elif page == "Support Tickets":
     st.title("Create a Support Ticket")
 
@@ -266,15 +336,13 @@ elif page == "Support Tickets":
         if name.strip() and issue.strip():
             ticket_id = "NX-TKT-" + uuid.uuid4().hex[:6].upper()
 
-            ticket = {
-                "ticket_id": ticket_id,
-                "customer": name,
-                "issue": issue,
-                "status": "Open",
-                "created_at": datetime.now().strftime("%d %B %Y, %I:%M %p")
-            }
+            save_ticket(
+                ticket_id,
+                name,
+                issue,
+                "Open"
+            )
 
-            st.session_state.tickets.append(ticket)
             st.success(f"Ticket created successfully! ID: {ticket_id}")
         else:
             st.warning("Please enter your name and issue.")
@@ -283,18 +351,25 @@ elif page == "Support Tickets":
     search_id = st.text_input("Enter Ticket ID")
 
     if st.button("Check Ticket"):
+        tickets = get_all_tickets()
+
         found = next(
-            (t for t in st.session_state.tickets
-             if t["ticket_id"] == search_id.strip().upper()),
+            (t for t in tickets
+             if t[0] == search_id.strip().upper()),
             None
         )
 
         if found:
-            st.write(found)
+            st.write("Ticket ID:", found[0])
+            st.write("Customer:", found[1])
+            st.write("Issue:", found[2])
+            st.write("Status:", found[3])
+            st.write("Created At:", found[4])
         else:
             st.error("Ticket not found.")
 
 # HUMAN SUPPORT
+
 elif page == "Human Support":
     st.title("Human Support Escalation")
     st.write("Forward a difficult issue for human review.")
@@ -307,14 +382,14 @@ elif page == "Human Support":
         if customer.strip() and issue.strip() and reason.strip():
             escalation_id = "NX-ESC-" + uuid.uuid4().hex[:6].upper()
 
-            st.session_state.escalations.append({
-                "escalation_id": escalation_id,
-                "customer": customer,
-                "issue": issue,
-                "reason": reason,
-                "status": "Waiting for Human Support",
-                "created_at": datetime.now().strftime("%d %B %Y, %I:%M %p")
-            })
+            full_issue = issue + "\nReason: " + reason
+
+            save_escalation(
+                escalation_id,
+                customer,
+                full_issue,
+                "Waiting for Human Support"
+            )
 
             st.success(f"Escalation created! ID: {escalation_id}")
             st.info("This is a demo escalation. No real support team has been notified.")
@@ -322,22 +397,53 @@ elif page == "Human Support":
             st.warning("Please complete all fields.")
 
 # ADMIN PANEL
+
 elif page == "Admin Panel":
     st.title("Nexora Admin Dashboard")
 
+    # Fetch permanent records from Neon
+    tickets = get_all_tickets()
+    escalations = get_all_escalations()
+
     st.subheader("Support Overview")
+
     c1, c2 = st.columns(2)
-    c1.metric("Total Tickets", len(st.session_state.tickets))
-    c2.metric("Total Escalations", len(st.session_state.escalations))
+    c1.metric("Total Tickets", len(tickets))
+    c2.metric("Total Escalations", len(escalations))
 
     st.subheader("Support Tickets")
-    if st.session_state.tickets:
-        st.dataframe(st.session_state.tickets, use_container_width=True)
+
+    if tickets:
+        ticket_data = [
+            {
+                "Ticket ID": t[0],
+                "Customer": t[1],
+                "Issue": t[2],
+                "Status": t[3],
+                "Created At": t[4]
+            }
+            for t in tickets
+        ]
+
+        st.dataframe(ticket_data, use_container_width=True)
     else:
         st.info("No support tickets yet.")
 
     st.subheader("Human Escalations")
-    if st.session_state.escalations:
-        st.dataframe(st.session_state.escalations, use_container_width=True)
+
+    if escalations:
+        escalation_data = [
+            {
+                "Escalation ID": e[0],
+                "Customer": e[1],
+                "Issue": e[2],
+                "Status": e[3],
+                "Created At": e[4]
+            }
+            for e in escalations
+        ]
+
+        st.dataframe(escalation_data, use_container_width=True)
     else:
         st.info("No escalations yet.")
+
