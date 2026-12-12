@@ -455,13 +455,11 @@ Nexora/
 
 The ".streamlit/secrets.toml" file is for local configuration and should not be uploaded with real credentials.
 
-👩‍💻 Author
+🚀 Live Demo
 
-Ayesha Rashid
+Live Application: "Nexora – Intelligent Customer Support Assistant" (https://nexora-support.streamlit.app/)
 
-GitHub: "@AyeshaRashid345" (https://github.com/AyeshaRashid345)
-
-Project: "Nexora" (https://github.com/AyeshaRashid345/Nexora)
+GitHub Repository: "AyeshaRashid345/Nexora" (https://github.com/AyeshaRashid345/Nexora)
 
 📜 License
 
